@@ -1,0 +1,171 @@
+use std::mem::size_of;
+use std::ptr::null_mut;
+use windows::core::w;
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, PostQuitMessage, RegisterClassW, SystemParametersInfoW,
+    UpdateLayeredWindow, HTCAPTION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    ULW_ALPHA, WINDOW_EX_STYLE, WM_DESTROY, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
+};
+
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => LRESULT(HTCAPTION as isize),
+        WM_DESTROY => {
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+pub fn bottom_right_pos(width: i32, height: i32) -> (i32, i32) {
+    let mut rect = RECT::default();
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut rect as *mut _ as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+
+    if ok.is_ok() {
+        (rect.right - width, rect.bottom - height)
+    } else {
+        (200, 200)
+    }
+}
+
+pub fn create_bear_window(width: i32, height: i32, x: i32, y: i32) -> Result<HWND, String> {
+    unsafe {
+        let module = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
+        let hinstance = HINSTANCE(module.0);
+        let class_name = w!("DesktopBearClass");
+
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinstance,
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+
+        let ex_style: WINDOW_EX_STYLE = WS_EX_LAYERED | WS_EX_TOPMOST;
+        CreateWindowExW(
+            ex_style,
+            class_name,
+            w!("Desktop Bear"),
+            WS_POPUP | WS_VISIBLE,
+            x,
+            y,
+            width,
+            height,
+            None,
+            None,
+            None,
+            None,
+        )
+            .map_err(|e| format!("CreateWindowExW failed: {e}"))
+    }
+}
+
+pub fn render_bgra_to_window(
+    hwnd: HWND,
+    bgra: &[u8],
+    width: i32,
+    height: i32,
+    pos_x: i32,
+    pos_y: i32,
+) -> Result<(), String> {
+    let expected = (width as usize) * (height as usize) * 4;
+    if bgra.len() != expected {
+        return Err(format!(
+            "bgra len mismatch: got {}, expected {expected}",
+            bgra.len()
+        ));
+    }
+
+    unsafe {
+        let screen_dc = CreateCompatibleDC(None);
+        if screen_dc.is_invalid() {
+            return Err("CreateCompatibleDC(screen) failed".into());
+        }
+
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        if mem_dc.is_invalid() {
+            let _ = DeleteDC(screen_dc);
+            return Err("CreateCompatibleDC(mem) failed".into());
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut bits_ptr: *mut core::ffi::c_void = null_mut();
+        let dib = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0)
+            .map_err(|e| format!("CreateDIBSection failed: {e}"))?;
+
+        if bits_ptr.is_null() {
+            let _ = DeleteObject(dib);
+            let _ = DeleteDC(mem_dc);
+            let _ = DeleteDC(screen_dc);
+            return Err("DIB bits pointer is null".into());
+        }
+
+        std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits_ptr as *mut u8, expected);
+        let old_obj = SelectObject(mem_dc, dib);
+
+        let pt_src = POINT { x: 0, y: 0 };
+        let pt_dst = POINT { x: pos_x, y: pos_y };
+        let size = SIZE {
+            cx: width,
+            cy: height,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+
+        let res = UpdateLayeredWindow(
+            hwnd,
+            screen_dc,
+            Some(&pt_dst),
+            Some(&size),
+            mem_dc,
+            Some(&pt_src),
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        );
+
+        let _ = SelectObject(mem_dc, old_obj);
+        let _ = DeleteObject(dib);
+        let _ = DeleteDC(mem_dc);
+        let _ = DeleteDC(screen_dc);
+
+        res.map_err(|e| format!("UpdateLayeredWindow failed: {e}"))
+    }
+}

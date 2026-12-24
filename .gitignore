@@ -1,1 +1,7 @@
 /target
+**/*.rs.bk
+# IDEs & OS 
+.idea/ 
+.vscode/
+Thumb.db
+desktop.ini
