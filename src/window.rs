@@ -27,19 +27,21 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTCAPTION as isize),
+
         WM_TIMER => {
             let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
             if !ptr.is_null() {
                 let app = unsafe { &mut *ptr };
                 let prev_state = app.state;
-                let (min_x, max_x) = work_area_x_bounds(app.width);
+                let prev_falling = app.falling;
+                let (min_x, max_x, ground_y) = work_area_bounds(app.width, app.height);
                 let (w, h) = (app.width, app.height);
 
-                let (frame, new_pos) = app.tick(min_x, max_x);
+                let (frame, new_pos) = app.tick(min_x, max_x, ground_y);
                 let _ = render_bgra_to_window(hwnd, frame, w, h, new_pos);
 
-                // Update timer interval if state changed automatically
-                if app.state != prev_state {
+                // Update timer interval when state or falling status changes
+                if app.state != prev_state || app.falling != prev_falling {
                     unsafe {
                         let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
                     }
@@ -47,11 +49,19 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
-        WM_ENTERSIZEMOVE => {
+        WM_EXITSIZEMOVE => {
             let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
             if !ptr.is_null() {
                 let app = unsafe { &mut *ptr };
-                app.set_state(BearState::PickedUp);
+                let (_, _, ground_y) = work_area_bounds(app.width, app.height);
+
+                // Sync the dragged window position and start falling if above ground
+                let mut rect = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                    app.x = rect.left;
+                    app.y = rect.top;
+                }
+                app.release_drag(ground_y);
                 unsafe {
                     let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
                 }
@@ -136,8 +146,8 @@ pub fn bottom_right_pos(width: i32, height: i32) -> (i32, i32) {
     }
 }
 
-/// Returns `(min_x, max_x)` within the primary monitor work area.
-fn work_area_x_bounds(width: i32) -> (i32, i32) {
+/// Returns `(min_x, max_x, ground_y)` within the primary monitor work area.
+fn work_area_bounds(width: i32, height: i32) -> (i32, i32, i32) {
     let mut rect = RECT::default();
     let ok = unsafe {
         SystemParametersInfoW(
@@ -149,9 +159,9 @@ fn work_area_x_bounds(width: i32) -> (i32, i32) {
     };
 
     if ok.is_ok() {
-        (rect.left, rect.right - width)
+        (rect.left, rect.right - width, rect.bottom - height)
     } else {
-        (0, 1200)
+        (0, 1200, 600)
     }
 }
 
