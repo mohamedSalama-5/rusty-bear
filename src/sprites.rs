@@ -13,6 +13,7 @@ pub enum BearState {
 pub struct SpriteBank {
     pub idle: Vec<Vec<u8>>,
     pub walk: Vec<Vec<u8>>,
+    pub walk_left: Vec<Vec<u8>>,
     pub picked_up: Vec<Vec<u8>>,
     pub typing: Vec<Vec<u8>>,
     pub sleeping: Vec<Vec<u8>>,
@@ -43,6 +44,21 @@ pub fn rgba_to_premultiplied_bgra(rgba: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&[premul(b), premul(g), premul(r), a as u8]);
     }
     out
+}
+
+/// Horizontally mirrors a premultiplied BGRA frame.
+pub fn flip_bgra_horizontal(src: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; src.len()];
+    let row_bytes = width * 4;
+    for y in 0..height {
+        let row_start = y * row_bytes;
+        for x in 0..width {
+            let src_i = row_start + x * 4;
+            let dst_i = row_start + (width - 1 - x) * 4;
+            dst[dst_i..dst_i + 4].copy_from_slice(&src[src_i..src_i + 4]);
+        }
+    }
+    dst
 }
 
 fn load_bgra_frame(path: &Path) -> Result<Vec<u8>, String> {
@@ -79,8 +95,13 @@ impl SpriteBank {
                 idle.push(frame);
             }
         }
-    
+
+
         let walk = load_group(&dir, &["walk_1.png", "walk_2.png", "walk_3.png", "walk_4.png"], &first_bgra);
+        let walk_left = walk
+            .iter()
+            .map(|f| flip_bgra_horizontal(f, width as usize, height as usize))
+            .collect();
         let picked_up = load_group(&dir, &["picked_up_1.png", "picked_up_2.png","picked_up_3.png,picked_up_4"], &first_bgra);
         let typing = load_group(&dir, &["typing_1.png", "typing_2.png","typing_3_up","typing_4_up"], &first_bgra);
         let sleeping = load_group(&dir, &["sleep_1.png", "sleep_2.png","sleep_3","sleep_4"], &first_bgra);
@@ -91,6 +112,7 @@ impl SpriteBank {
             Self {
                 idle,
                 walk,
+                walk_left,
                 picked_up,
                 typing,
                 sleeping,

@@ -8,19 +8,16 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, PostQuitMessage, RegisterClassW,
-    SetWindowLongPtrW, SystemParametersInfoW, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION,
-    SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WINDOW_EX_STYLE, WM_DESTROY,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, GetWindowRect, PostQuitMessage,
+    RegisterClassW, SetTimer, SetWindowLongPtrW, SystemParametersInfoW, UpdateLayeredWindow,
+    GWLP_USERDATA, HTCAPTION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA,
+    WINDOW_EX_STYLE, WM_COMMAND, WM_DESTROY, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::sprites::BearState;
 use crate::state::BearApp;
 use crate::tray;
-use windows::Win32::UI::WindowsAndMessaging::{
-    WM_COMMAND, WM_RBUTTONUP,
-};
 
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
@@ -34,9 +31,19 @@ unsafe extern "system" fn wnd_proc(
             let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
             if !ptr.is_null() {
                 let app = unsafe { &mut *ptr };
+                let prev_state = app.state;
+                let (min_x, max_x) = work_area_x_bounds(app.width);
                 let (w, h) = (app.width, app.height);
-                let frame = app.next_frame();
-                let _ = render_bgra_to_window(hwnd, frame, w, h, None);
+
+                let (frame, new_pos) = app.tick(min_x, max_x);
+                let _ = render_bgra_to_window(hwnd, frame, w, h, new_pos);
+
+                // Update timer interval if state changed automatically
+                if app.state != prev_state {
+                    unsafe {
+                        let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
+                    }
+                }
             }
             LRESULT(0)
         }
@@ -45,6 +52,9 @@ unsafe extern "system" fn wnd_proc(
             if !ptr.is_null() {
                 let app = unsafe { &mut *ptr };
                 app.set_state(BearState::PickedUp);
+                unsafe {
+                    let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
+                }
             }
             LRESULT(0)
         }
@@ -52,7 +62,16 @@ unsafe extern "system" fn wnd_proc(
             let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
             if !ptr.is_null() {
                 let app = unsafe { &mut *ptr };
+                // Sync the dragged window position so walking starts from here
+                let mut rect = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                    app.x = rect.left;
+                    app.y = rect.top;
+                }
                 app.set_state(BearState::Idle);
+                unsafe {
+                    let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
+                }
             }
             LRESULT(0)
         }
@@ -77,6 +96,9 @@ unsafe extern "system" fn wnd_proc(
                     tray::IDM_SLEEP => app.set_state(BearState::Sleeping),
                     tray::IDM_QUIT => unsafe { PostQuitMessage(0) },
                     _ => {}
+                }
+                unsafe {
+                    let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
                 }
             }
             LRESULT(0)
@@ -111,6 +133,25 @@ pub fn bottom_right_pos(width: i32, height: i32) -> (i32, i32) {
         (rect.right - width, rect.bottom - height)
     } else {
         (200, 200)
+    }
+}
+
+/// Returns `(min_x, max_x)` within the primary monitor work area.
+fn work_area_x_bounds(width: i32) -> (i32, i32) {
+    let mut rect = RECT::default();
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut rect as *mut _ as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+
+    if ok.is_ok() {
+        (rect.left, rect.right - width)
+    } else {
+        (0, 1200)
     }
 }
 
