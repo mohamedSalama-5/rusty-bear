@@ -1,4 +1,5 @@
 use crate::sprites::{BearState, SpriteBank};
+use std::time::{Duration, Instant};
 
 pub struct BearApp {
     pub state: BearState,
@@ -18,6 +19,8 @@ pub struct BearApp {
     ticks_in_state: u32,
     /// Remaining timer ticks before leaving the Typing state
     pub typing_cooldown: u32,
+    /// Timestamp of the last user interaction (typing or dragging)
+    last_activity: Instant,
 }
 
 impl BearApp {
@@ -35,6 +38,8 @@ impl BearApp {
             falling: false,
             ticks_in_state: 0,
             typing_cooldown: 0,
+            last_activity: Instant::now(),
+
         }
     }
 
@@ -48,6 +53,7 @@ impl BearApp {
 
     /// Starts falling when released after dragging.
     pub fn release_drag(&mut self, ground_y: i32) {
+        self.last_activity = Instant::now();
         if self.y < ground_y {
             self.falling = true;
             self.vy = 0.0;
@@ -76,6 +82,7 @@ impl BearApp {
     }
     /// Switches to Typing state and refreshes the cooldown timer.
     pub fn on_typing_activity(&mut self) {
+        self.last_activity = Instant::now();
         if self.falling {
             return;
         }
@@ -125,6 +132,14 @@ impl BearApp {
             if self.typing_cooldown == 0 {
                 self.set_state(BearState::Idle);
             }
+        }
+        // Auto-sleep after 5 minutes of no user activity
+        const AUTO_SLEEP_AFTER: Duration = Duration::from_secs(5 * 60);
+        if self.state != BearState::Sleeping
+            && self.state != BearState::PickedUp
+            && self.last_activity.elapsed() >= AUTO_SLEEP_AFTER
+        {
+            self.set_state(BearState::Sleeping);
         }
         // Auto-transition between Idle and Walking
         match self.state {
