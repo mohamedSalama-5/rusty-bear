@@ -16,6 +16,8 @@ pub struct BearApp {
     pub falling: bool,
     /// Counts timer ticks spent in the current state
     ticks_in_state: u32,
+    /// Remaining timer ticks before leaving the Typing state
+    pub typing_cooldown: u32,
 }
 
 impl BearApp {
@@ -32,6 +34,7 @@ impl BearApp {
             vy: 0.0,
             falling: false,
             ticks_in_state: 0,
+            typing_cooldown: 0,
         }
     }
 
@@ -67,8 +70,18 @@ impl BearApp {
             BearState::Idle => 450,
             BearState::Walking => 180,
             BearState::PickedUp => 180,
-            BearState::Typing => 220,
+            BearState::Typing =>180,
             BearState::Sleeping => 600,
+        }
+    }
+    /// Switches to Typing state and refreshes the cooldown timer.
+    pub fn on_typing_activity(&mut self) {
+        if self.falling {
+            return;
+        }
+        self.typing_cooldown = 12;
+        if self.state != BearState::Typing {
+            self.set_state(BearState::Typing);
         }
     }
 
@@ -106,6 +119,13 @@ impl BearApp {
 
         self.ticks_in_state += 1;
 
+        // Handle typing cooldown
+        if self.state == BearState::Typing && self.typing_cooldown > 0 {
+            self.typing_cooldown -= 1;
+            if self.typing_cooldown == 0 {
+                self.set_state(BearState::Idle);
+            }
+        }
         // Auto-transition between Idle and Walking
         match self.state {
             BearState::Idle if self.ticks_in_state >= 12 => {

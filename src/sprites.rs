@@ -102,9 +102,21 @@ impl SpriteBank {
             .iter()
             .map(|f| flip_bgra_horizontal(f, width as usize, height as usize))
             .collect();
-        let picked_up = load_group(&dir, &["picked_up_1.png", "picked_up_2.png","picked_up_3.png,picked_up_4"], &first_bgra);
-        let typing = load_group(&dir, &["typing_1.png", "typing_2.png","typing_3_up","typing_4_up"], &first_bgra);
-        let sleeping = load_group(&dir, &["sleep_1.png", "sleep_2.png","sleep_3","sleep_4"], &first_bgra);
+        let picked_up = load_group(
+            &dir,
+            &["picked_up_1.png", "picked_up_2.png", "picked_up_3.png", "picked_up_4.png"],
+            &first_bgra,
+        );
+        let typing = load_group(
+            &dir,
+            &["typing_1.png", "typing_2.png", "typing_3.png", "typing_4.png"],
+            &first_bgra,
+        );
+        let sleeping = load_group(
+            &dir,
+            &["sleep_1.png", "sleep_2.png", "sleep_3.png", "sleep_4.png"],
+            &first_bgra,
+        );
 
         Ok((
             width,

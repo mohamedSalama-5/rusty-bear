@@ -7,6 +7,7 @@ use windows::Win32::Graphics::Gdi::{
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, GetWindowRect, PostQuitMessage,
     RegisterClassW, SetTimer, SetWindowLongPtrW, SystemParametersInfoW, UpdateLayeredWindow,
@@ -37,6 +38,9 @@ unsafe extern "system" fn wnd_proc(
                 let (min_x, max_x, ground_y) = work_area_bounds(app.width, app.height);
                 let (w, h) = (app.width, app.height);
 
+                if !app.falling && is_typing_key_pressed() {
+                    app.on_typing_activity();
+                }
                 let (frame, new_pos) = app.tick(min_x, max_x, ground_y);
                 let _ = render_bgra_to_window(hwnd, frame, w, h, new_pos);
 
@@ -282,4 +286,21 @@ pub fn render_bgra_to_window(
 
         res.map_err(|e| format!("UpdateLayeredWindow failed: {e}"))
     }
+}
+/// Returns true if any common typing key is currently pressed.
+fn is_typing_key_pressed() -> bool {
+    unsafe {
+        // Letters A-Z, digits 0-9, Space, Enter, Backspace
+        for vk in 0x30..=0x5A {
+            if (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 {
+                return true;
+            }
+        }
+        for vk in [0x08, 0x0D, 0x20] {
+            if (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 {
+                return true;
+            }
+        }
+    }
+    false
 }
