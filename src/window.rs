@@ -17,6 +17,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::sprites::BearState;
 use crate::state::BearApp;
+use crate::tray;
+use windows::Win32::UI::WindowsAndMessaging::{
+    WM_COMMAND, WM_RBUTTONUP,
+};
 
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
@@ -52,7 +56,33 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
+        // Handle right-click on the system tray icon
+        tray::WM_TRAYICON => {
+            let event = (lparam.0 & 0xFFFF) as u32;
+            if event == WM_RBUTTONUP {
+                tray::show_context_menu(hwnd);
+            }
+            LRESULT(0)
+        }
+        // Handle clicks on tray context menu items
+        WM_COMMAND => {
+            let cmd = wparam.0 & 0xFFFF;
+            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
+            if !ptr.is_null() {
+                let app = unsafe { &mut *ptr };
+                match cmd {
+                    tray::IDM_IDLE => app.set_state(BearState::Idle),
+                    tray::IDM_WALK => app.set_state(BearState::Walking),
+                    tray::IDM_TYPING => app.set_state(BearState::Typing),
+                    tray::IDM_SLEEP => app.set_state(BearState::Sleeping),
+                    tray::IDM_QUIT => unsafe { PostQuitMessage(0) },
+                    _ => {}
+                }
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            tray::remove_tray_icon(hwnd);
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }

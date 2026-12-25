@@ -39,6 +39,8 @@ fn main() {
 
     // ربط بيانات الدب بالنافذة عشان wnd_proc تقدر تقرأها وتحدّثها
     window::attach_app(hwnd, app.as_mut());
+    // Add the icon to the Windows system tray
+    tray::add_tray_icon(hwnd);
 
     unsafe {
         // تشغيل تايمر يغيّر الفريم كل 180 مللي ثانية
