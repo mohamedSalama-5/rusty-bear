@@ -1,45 +1,55 @@
 mod sprites;
-mod window;
+mod startup;
 mod state;
 mod tray;
-mod startup;
+mod window;
 
-use std::path::Path;
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, TranslateMessage, MSG};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GetMessageW, KillTimer, SetTimer, TranslateMessage, MSG,
+};
 
 fn main() {
-    let path = Path::new("./assets/idle_1.png");
-
-    let (width, height, bgra) = match sprites::load_png(path) {
-        Ok(img) => {
-            let bgra = sprites::rgba_to_premultiplied_bgra(img.as_raw());
-            (img.width() as i32, img.height() as i32, bgra)
-        }
+    let (width, height, sprite_bank) = match sprites::SpriteBank::load() {
+        Ok(data) => data,
         Err(err) => {
-            eprintln!("error: {err}");
+            eprintln!("sprite loading error: {err}");
             return;
         }
     };
 
+    let width = width as i32;
+    let height = height as i32;
+
+    let mut app = Box::new(state::BearApp::new(width, height, sprite_bank));
+
     let (x, y) = window::bottom_right_pos(width, height);
     let hwnd = match window::create_bear_window(width, height, x, y) {
-        Ok(h) => h,
+        Ok(handle) => handle,
         Err(err) => {
             eprintln!("window error: {err}");
             return;
         }
     };
 
-    if let Err(err) = window::render_bgra_to_window(hwnd, &bgra, width, height, x, y) {
+    let first_frame = app.sprites.frames_for(app.state)[0].clone();
+    if let Err(err) = window::render_bgra_to_window(hwnd, &first_frame, width, height, Some((x, y))) {
         eprintln!("render error: {err}");
         return;
     }
 
+    // ربط بيانات الدب بالنافذة عشان wnd_proc تقدر تقرأها وتحدّثها
+    window::attach_app(hwnd, app.as_mut());
+
     unsafe {
+        // تشغيل تايمر يغيّر الفريم كل 180 مللي ثانية
+        let _ = SetTimer(hwnd, 1, 450, None);
+
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).into() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+
+        let _ = KillTimer(hwnd, 1);
     }
 }

@@ -8,11 +8,15 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, PostQuitMessage, RegisterClassW, SystemParametersInfoW,
-    UpdateLayeredWindow, HTCAPTION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    ULW_ALPHA, WINDOW_EX_STYLE, WM_DESTROY, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOPMOST,
-    WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, PostQuitMessage, RegisterClassW,
+    SetWindowLongPtrW, SystemParametersInfoW, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION,
+    SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WINDOW_EX_STYLE, WM_DESTROY,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
+
+use crate::sprites::BearState;
+use crate::state::BearApp;
 
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
@@ -22,11 +26,43 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTCAPTION as isize),
+        WM_TIMER => {
+            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
+            if !ptr.is_null() {
+                let app = unsafe { &mut *ptr };
+                let (w, h) = (app.width, app.height);
+                let frame = app.next_frame();
+                let _ = render_bgra_to_window(hwnd, frame, w, h, None);
+            }
+            LRESULT(0)
+        }
+        WM_ENTERSIZEMOVE => {
+            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
+            if !ptr.is_null() {
+                let app = unsafe { &mut *ptr };
+                app.set_state(BearState::PickedUp);
+            }
+            LRESULT(0)
+        }
+        WM_EXITSIZEMOVE => {
+            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
+            if !ptr.is_null() {
+                let app = unsafe { &mut *ptr };
+                app.set_state(BearState::Idle);
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+pub fn attach_app(hwnd: HWND, app: *mut BearApp) {
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, app as isize);
     }
 }
 
@@ -50,7 +86,8 @@ pub fn bottom_right_pos(width: i32, height: i32) -> (i32, i32) {
 
 pub fn create_bear_window(width: i32, height: i32, x: i32, y: i32) -> Result<HWND, String> {
     unsafe {
-        let module = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
+        let module =
+            GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
         let hinstance = HINSTANCE(module.0);
         let class_name = w!("DesktopBearClass");
 
@@ -86,8 +123,7 @@ pub fn render_bgra_to_window(
     bgra: &[u8],
     width: i32,
     height: i32,
-    pos_x: i32,
-    pos_y: i32,
+    pos: Option<(i32, i32)>,
 ) -> Result<(), String> {
     let expected = (width as usize) * (height as usize) * 4;
     if bgra.len() != expected {
@@ -98,14 +134,8 @@ pub fn render_bgra_to_window(
     }
 
     unsafe {
-        let screen_dc = CreateCompatibleDC(None);
-        if screen_dc.is_invalid() {
-            return Err("CreateCompatibleDC(screen) failed".into());
-        }
-
-        let mem_dc = CreateCompatibleDC(screen_dc);
+        let mem_dc = CreateCompatibleDC(None);
         if mem_dc.is_invalid() {
-            let _ = DeleteDC(screen_dc);
             return Err("CreateCompatibleDC(mem) failed".into());
         }
 
@@ -123,13 +153,17 @@ pub fn render_bgra_to_window(
         };
 
         let mut bits_ptr: *mut core::ffi::c_void = null_mut();
-        let dib = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0)
-            .map_err(|e| format!("CreateDIBSection failed: {e}"))?;
+        let dib = match CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0) {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = DeleteDC(mem_dc);
+                return Err(format!("CreateDIBSection failed: {e}"));
+            }
+        };
 
         if bits_ptr.is_null() {
             let _ = DeleteObject(dib);
             let _ = DeleteDC(mem_dc);
-            let _ = DeleteDC(screen_dc);
             return Err("DIB bits pointer is null".into());
         }
 
@@ -137,7 +171,7 @@ pub fn render_bgra_to_window(
         let old_obj = SelectObject(mem_dc, dib);
 
         let pt_src = POINT { x: 0, y: 0 };
-        let pt_dst = POINT { x: pos_x, y: pos_y };
+        let pt_dst = pos.map(|(x, y)| POINT { x, y });
         let size = SIZE {
             cx: width,
             cy: height,
@@ -151,8 +185,8 @@ pub fn render_bgra_to_window(
 
         let res = UpdateLayeredWindow(
             hwnd,
-            screen_dc,
-            Some(&pt_dst),
+            None,
+            pt_dst.as_ref().map(|p| p as *const POINT),
             Some(&size),
             mem_dc,
             Some(&pt_src),
@@ -164,7 +198,6 @@ pub fn render_bgra_to_window(
         let _ = SelectObject(mem_dc, old_obj);
         let _ = DeleteObject(dib);
         let _ = DeleteDC(mem_dc);
-        let _ = DeleteDC(screen_dc);
 
         res.map_err(|e| format!("UpdateLayeredWindow failed: {e}"))
     }
