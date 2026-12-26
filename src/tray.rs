@@ -65,8 +65,8 @@ pub fn add_tray_icon(hwnd: HWND) {
         ..Default::default()
     };
 
-    // Set hover tooltip text ("Desktop Bear")
-    let tip = "Desktop Bear";
+    // Set hover tooltip text ("Rusty Bear")
+    let tip = "Rusty Bear";
     for (i, ch) in tip.encode_utf16().enumerate().take(nid.szTip.len() - 1) {
         nid.szTip[i] = ch;
     }

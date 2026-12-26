@@ -14,6 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWLP_USERDATA, HTCAPTION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA,
     WINDOW_EX_STYLE, WM_COMMAND, WM_DESTROY, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST,
     WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    LoadIconW,
 };
 
 use crate::sprites::BearState;
@@ -174,11 +175,15 @@ pub fn create_bear_window(width: i32, height: i32, x: i32, y: i32) -> Result<HWN
         let module =
             GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
         let hinstance = HINSTANCE(module.0);
-        let class_name = w!("DesktopBearClass");
+        let class_name = w!("RustyBearClass");
+        // Load the embedded application icon (resource ID 1 from winres/build.rs)
+        let app_icon = LoadIconW(hinstance, windows::core::PCWSTR(1 as *const u16))
+            .unwrap_or_default();
 
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinstance,
+            hIcon: app_icon,
             lpszClassName: class_name,
             ..Default::default()
         };
@@ -188,7 +193,7 @@ pub fn create_bear_window(width: i32, height: i32, x: i32, y: i32) -> Result<HWN
         CreateWindowExW(
             ex_style,
             class_name,
-            w!("Desktop Bear"),
+            w!("Rusty Bear"),
             WS_POPUP | WS_VISIBLE,
             x,
             y,
