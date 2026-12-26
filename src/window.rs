@@ -9,12 +9,11 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, GetWindowRect, PostQuitMessage,
+    CreateWindowExW, DefWindowProcW, GetWindowLongPtrW, GetWindowRect, LoadIconW, PostQuitMessage,
     RegisterClassW, SetTimer, SetWindowLongPtrW, SystemParametersInfoW, UpdateLayeredWindow,
     GWLP_USERDATA, HTCAPTION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA,
-    WINDOW_EX_STYLE, WM_COMMAND, WM_DESTROY, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
-    LoadIconW,
+    WINDOW_EX_STYLE, WM_COMMAND, WM_DESTROY, WM_EXITSIZEMOVE, WM_NCHITTEST, WM_RBUTTONUP, WM_TIMER,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::sprites::BearState;
@@ -73,23 +72,6 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
-        WM_EXITSIZEMOVE => {
-            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut BearApp };
-            if !ptr.is_null() {
-                let app = unsafe { &mut *ptr };
-                // Sync the dragged window position so walking starts from here
-                let mut rect = RECT::default();
-                if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
-                    app.x = rect.left;
-                    app.y = rect.top;
-                }
-                app.set_state(BearState::Idle);
-                unsafe {
-                    let _ = SetTimer(hwnd, 1, app.frame_delay_ms(), None);
-                }
-            }
-            LRESULT(0)
-        }
         // Handle right-click on the system tray icon
         tray::WM_TRAYICON => {
             let event = (lparam.0 & 0xFFFF) as u32;
@@ -109,6 +91,9 @@ unsafe extern "system" fn wnd_proc(
                     tray::IDM_WALK => app.set_state(BearState::Walking),
                     tray::IDM_TYPING => app.set_state(BearState::Typing),
                     tray::IDM_SLEEP => app.set_state(BearState::Sleeping),
+                    tray::IDM_STARTUP => {
+                        crate::startup::toggle_startup();
+                    }
                     tray::IDM_QUIT => unsafe { PostQuitMessage(0) },
                     _ => {}
                 }
@@ -189,7 +174,8 @@ pub fn create_bear_window(width: i32, height: i32, x: i32, y: i32) -> Result<HWN
         };
         RegisterClassW(&wc);
 
-        let ex_style: WINDOW_EX_STYLE = WS_EX_LAYERED | WS_EX_TOPMOST;
+        // WS_EX_TOOLWINDOW keeps the bear out of the taskbar and Alt+Tab
+        let ex_style: WINDOW_EX_STYLE = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         CreateWindowExW(
             ex_style,
             class_name,
@@ -292,6 +278,7 @@ pub fn render_bgra_to_window(
         res.map_err(|e| format!("UpdateLayeredWindow failed: {e}"))
     }
 }
+
 /// Returns true if any common typing key is currently pressed.
 fn is_typing_key_pressed() -> bool {
     unsafe {
