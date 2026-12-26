@@ -1,5 +1,5 @@
 use image::RgbaImage;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BearState {
@@ -31,8 +31,8 @@ pub fn assets_dir() -> PathBuf {
     PathBuf::from("assets")
 }
 
-pub fn load_png(path: &Path) -> Result<RgbaImage, image::ImageError> {
-    let img = image::open(path)?;
+pub fn load_png_bytes(bytes: &[u8]) -> Result<RgbaImage, image::ImageError> {
+    let img = image::load_from_memory(bytes)?;
     Ok(img.into_rgba8())
 }
 
@@ -61,15 +61,29 @@ pub fn flip_bgra_horizontal(src: &[u8], width: usize, height: usize) -> Vec<u8> 
     dst
 }
 
-fn load_bgra_frame(path: &Path) -> Result<Vec<u8>, String> {
-    let img = load_png(path).map_err(|e| format!("{}: {e}", path.display()))?;
+fn load_bgra_bytes(bytes: &[u8], expected_w: u32, expected_h: u32) -> Result<Vec<u8>, String> {
+    let img = load_png_bytes(bytes).map_err(|e| format!("failed to decode embedded png: {e}"))?;
+    if img.width() != expected_w || img.height() != expected_h {
+        return Err(format!(
+            "dimension mismatch: got {}x{}, expected {}x{}",
+            img.width(),
+            img.height(),
+            expected_w,
+            expected_h
+        ));
+    }
     Ok(rgba_to_premultiplied_bgra(img.as_raw()))
 }
 
-fn load_group(dir: &Path, names: &[&str], fallback: &[u8]) -> Vec<Vec<u8>> {
-    let frames: Vec<Vec<u8>> = names
+fn load_group(
+    sources: &[&[u8]],
+    expected_w: u32,
+    expected_h: u32,
+    fallback: &[u8],
+) -> Vec<Vec<u8>> {
+    let frames: Vec<Vec<u8>> = sources
         .iter()
-        .filter_map(|name| load_bgra_frame(&dir.join(name)).ok())
+        .filter_map(|bytes| load_bgra_bytes(bytes, expected_w, expected_h).ok())
         .collect();
 
     if frames.is_empty() {
@@ -81,40 +95,74 @@ fn load_group(dir: &Path, names: &[&str], fallback: &[u8]) -> Vec<Vec<u8>> {
 
 impl SpriteBank {
     pub fn load() -> Result<(u32, u32, Self), String> {
-        let dir = assets_dir();
-        let idle_first_path = dir.join("idle_1.png");
-        let first_img = load_png(&idle_first_path)
-            .map_err(|e| format!("failed to load {}: {e}", idle_first_path.display()))?;
+        let idle_1_bytes = include_bytes!("../assets/idle_1.png");
+        let first_img = load_png_bytes(idle_1_bytes)
+            .map_err(|e| format!("failed to decode embedded idle_1.png: {e}"))?;
 
         let (width, height) = (first_img.width(), first_img.height());
         let first_bgra = rgba_to_premultiplied_bgra(first_img.as_raw());
 
         let mut idle = vec![first_bgra.clone()];
-        for name in ["idle_2.png", "idle_3.png", "idle_4.png"] {
-            if let Ok(frame) = load_bgra_frame(&dir.join(name)) {
+        for bytes in [
+            include_bytes!("../assets/idle_2.png").as_slice(),
+            include_bytes!("../assets/idle_3.png").as_slice(),
+            include_bytes!("../assets/idle_4.png").as_slice(),
+        ] {
+            if let Ok(frame) = load_bgra_bytes(bytes, width, height) {
                 idle.push(frame);
             }
         }
 
+        let walk = load_group(
+            &[
+                include_bytes!("../assets/walk_1.png"),
+                include_bytes!("../assets/walk_2.png"),
+                include_bytes!("../assets/walk_3.png"),
+                include_bytes!("../assets/walk_4.png"),
+            ],
+            width,
+            height,
+            &first_bgra,
+        );
 
-        let walk = load_group(&dir, &["walk_1.png", "walk_2.png", "walk_3.png", "walk_4.png"], &first_bgra);
         let walk_left = walk
             .iter()
             .map(|f| flip_bgra_horizontal(f, width as usize, height as usize))
             .collect();
+
         let picked_up = load_group(
-            &dir,
-            &["picked_up_1.png", "picked_up_2.png", "picked_up_3.png", "picked_up_4.png"],
+            &[
+                include_bytes!("../assets/picked_up_1.png"),
+                include_bytes!("../assets/picked_up_2.png"),
+                include_bytes!("../assets/picked_up_3.png"),
+                include_bytes!("../assets/picked_up_4.png"),
+            ],
+            width,
+            height,
             &first_bgra,
         );
+
         let typing = load_group(
-            &dir,
-            &["typing_1.png", "typing_2.png", "typing_3.png", "typing_4.png"],
+            &[
+                include_bytes!("../assets/typing_1.png"),
+                include_bytes!("../assets/typing_2.png"),
+                include_bytes!("../assets/typing_3.png"),
+                include_bytes!("../assets/typing_4.png"),
+            ],
+            width,
+            height,
             &first_bgra,
         );
+
         let sleeping = load_group(
-            &dir,
-            &["sleep_1.png", "sleep_2.png", "sleep_3.png", "sleep_4.png"],
+            &[
+                include_bytes!("../assets/sleep_1.png"),
+                include_bytes!("../assets/sleep_2.png"),
+                include_bytes!("../assets/sleep_3.png"),
+                include_bytes!("../assets/sleep_4.png"),
+            ],
+            width,
+            height,
             &first_bgra,
         );
 
