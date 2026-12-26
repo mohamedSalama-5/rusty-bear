@@ -8,6 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, LoadIconW, LoadImageW,
     SetForegroundWindow, TrackPopupMenu, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE,
     LR_LOADFROMFILE, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP,
+    MF_CHECKED, MF_UNCHECKED
 };
 
 use crate::sprites::assets_dir;
@@ -19,6 +20,7 @@ pub const IDM_IDLE: usize = 1001;
 pub const IDM_WALK: usize = 1002;
 pub const IDM_TYPING: usize = 1003;
 pub const IDM_SLEEP: usize = 1004;
+pub const IDM_STARTUP: usize = 1006;
 pub const IDM_QUIT: usize = 1005;
 
 const TRAY_ICON_ID: u32 = 1;
@@ -102,6 +104,12 @@ pub fn show_context_menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, IDM_TYPING, w!("Typing"));
         let _ = AppendMenuW(menu, MF_STRING, IDM_SLEEP, w!("Sleep"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let startup_flags = if crate::startup::is_startup_enabled() {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING | MF_UNCHECKED
+        };
+        let _ = AppendMenuW(menu, startup_flags, IDM_STARTUP, w!("Launch on Startup"));
         let _ = AppendMenuW(menu, MF_STRING, IDM_QUIT, w!("Quit"));
 
         let mut pt = POINT::default();
