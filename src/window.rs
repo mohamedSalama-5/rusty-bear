@@ -92,7 +92,7 @@ unsafe extern "system" fn wnd_proc(
                     tray::IDM_TYPING => app.set_state(BearState::Typing),
                     tray::IDM_SLEEP => app.set_state(BearState::Sleeping),
                     tray::IDM_STARTUP => {
-                        crate::startup::toggle_startup();
+                        let _ = crate::startup::toggle_startup();
                     }
                     tray::IDM_QUIT => unsafe { PostQuitMessage(0) },
                     _ => {}

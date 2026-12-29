@@ -1,5 +1,4 @@
 use image::RgbaImage;
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BearState {
@@ -17,18 +16,6 @@ pub struct SpriteBank {
     pub picked_up: Vec<Vec<u8>>,
     pub typing: Vec<Vec<u8>>,
     pub sleeping: Vec<Vec<u8>>,
-}
-
-pub fn assets_dir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let candidate = dir.join("assets");
-        if candidate.exists() {
-            return candidate;
-        }
-    }
-    PathBuf::from("assets")
 }
 
 pub fn load_png_bytes(bytes: &[u8]) -> Result<RgbaImage, image::ImageError> {

@@ -95,7 +95,7 @@ pub fn show_context_menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, IDM_TYPING, w!("Typing"));
         let _ = AppendMenuW(menu, MF_STRING, IDM_SLEEP, w!("Sleep"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-        let startup_flags = if crate::startup::is_startup_enabled() {
+        let startup_flags = if crate::startup::is_startup_enabled().unwrap_or(false){
             MF_STRING | MF_CHECKED
         } else {
             MF_STRING | MF_UNCHECKED

@@ -1,66 +1,61 @@
-use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::io::ErrorKind;
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+use winreg::RegKey;
 
-const REG_PATH: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const REG_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_NAME: &str = "RustyBear";
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-/// Checks whether Rusty Bear is currently registered to launch at Windows startup.
-pub fn is_startup_enabled() -> bool {
-    Command::new("reg")
-        .args(["query", REG_PATH, "/v", APP_NAME])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
+/// Checks whether Rusty Bear is registered to launch at Windows startup.
+pub fn is_startup_enabled() -> Result<bool, String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+    let key = match hkcu.open_subkey_with_flags(REG_PATH, KEY_READ) {
+        Ok(key) => key,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(format!("failed to open startup registry key: {err}")),
+    };
+
+    match key.get_value::<String, _>(APP_NAME) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(format!("failed to read startup registry value: {err}")),
+    }
 }
 
-/// Enables or disables launching Rusty Bear at Windows startup (no Admin required).
+/// Enables or disables launching Rusty Bear at Windows startup.
 pub fn set_startup_enabled(enable: bool) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
     if enable {
+        let (key, _) = hkcu
+            .create_subkey(REG_PATH)
+            .map_err(|err| format!("failed to create startup registry key: {err}"))?;
+
         let exe_path = std::env::current_exe()
-            .map_err(|e| format!("failed to get exe path: {e}"))?;
+            .map_err(|err| format!("failed to get executable path: {err}"))?;
+
         let value = format!("\"{}\"", exe_path.display());
 
-        let status = Command::new("reg")
-            .args([
-                "add",
-                REG_PATH,
-                "/v",
-                APP_NAME,
-                "/t",
-                "REG_SZ",
-                "/d",
-                &value,
-                "/f",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("failed to run reg add: {e}"))?;
-
-        if status.success() {
-            Ok(())
-        } else {
-            Err("reg add failed".into())
-        }
+        key.set_value(APP_NAME, &value)
+            .map_err(|err| format!("failed to set startup registry value: {err}"))
     } else {
-        let status = Command::new("reg")
-            .args(["delete", REG_PATH, "/v", APP_NAME, "/f"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("failed to run reg delete: {e}"))?;
+        let key = match hkcu.open_subkey_with_flags(REG_PATH, KEY_SET_VALUE) {
+            Ok(key) => key,
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(format!("failed to open startup registry key: {err}")),
+        };
 
-        if status.success() {
-            Ok(())
-        } else {
-            Err("reg delete failed".into())
+        match key.delete_value(APP_NAME) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(format!("failed to delete startup registry value: {err}")),
         }
     }
 }
 
-/// Toggles the startup setting and returns the new state.
-pub fn toggle_startup() -> bool {
-    let new_state = !is_startup_enabled();
-    let _ = set_startup_enabled(new_state);
-    new_state
+/// Toggles startup registration and returns the resulting state.
+pub fn toggle_startup() -> Result<bool, String> {
+    let new_state = !is_startup_enabled()?;
+    set_startup_enabled(new_state)?;
+    Ok(new_state)
 }
